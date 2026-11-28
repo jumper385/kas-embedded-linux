@@ -1,0 +1,154 @@
+# BeagleY-AI (TI AM67A / J722S) with TI's Edge AI stack (TIDL on C7x/MMA).
+#
+# Standalone: does not include common.yml and does not use meta-oddesey.
+# Layer set and commits follow TI oe-layersetup
+#   kas/processor-sdk-analytics/processor-sdk-analytics-11.02.00-config.yml
+# with machine swapped from j722s-evm to beagley-ai (meta-ti/meta-beagle).
+#
+# Build:
+#   KAS_BUILD_DIR=build-beagley-edgeai kas build beagley-ai-edgeai.yml
+#
+# Everything is checked out under layers/ti-sdk/ so it never fights over
+# the poky/meta-openembedded checkouts used by oddesey.yml / beagley-ai.yml.
+
+header:
+  version: 15
+
+machine: beagley-ai
+distro: arago
+target: tisdk-edgeai-image
+
+repos:
+
+  oddesey-yocto:
+    layers:
+      meta-beagley-edgeai:
+
+  # TI builds on bare oe-core + bitbake (not poky). Keep them as siblings.
+  bitbake:
+    url: https://git.openembedded.org/bitbake
+    path: layers/ti-sdk/bitbake
+    branch: "2.8"
+    commit: d3b4c352dd33fca90cd31649eda054b884478739
+    layers:
+      .: disabled
+
+  oe-core:
+    url: https://git.openembedded.org/openembedded-core
+    path: layers/ti-sdk/oe-core
+    branch: scarthgap
+    commit: 52380df998b3a8fe6a091f8547434a3231320a8e
+    layers:
+      meta:
+
+  meta-openembedded:
+    url: https://git.openembedded.org/meta-openembedded
+    path: layers/ti-sdk/meta-openembedded
+    branch: scarthgap
+    commit: 5124ac4a658899158f4a7a2ddf1d2ca931ec7d0e
+    layers:
+      meta-oe:
+      meta-python:
+      meta-networking:
+      meta-gnome:
+      meta-filesystems:
+      meta-multimedia:
+
+  meta-arm:
+    url: https://git.yoctoproject.org/meta-arm
+    path: layers/ti-sdk/meta-arm
+    branch: scarthgap
+    # TODO: pin. TI's 11.02.00 config uses a commit starting a81c1991;
+    # copy the full hash from that config file.
+    layers:
+      meta-arm:
+      meta-arm-toolchain:
+
+  meta-ti:
+    url: https://git.yoctoproject.org/meta-ti
+    path: layers/ti-sdk/meta-ti
+    branch: scarthgap
+    commit: a444d3137a527d4a405986a5ffa143ed7dfc0961
+    layers:
+      meta-ti-bsp:
+      meta-ti-extras:
+      meta-beagle:
+
+  meta-arago:
+    url: https://git.yoctoproject.org/meta-arago
+    path: layers/ti-sdk/meta-arago
+    branch: scarthgap
+    commit: efba4adb406b9675641ee85ea3bce1c375ef5963
+    layers:
+      meta-arago-distro:
+      meta-arago-extras:
+      meta-arago-test:
+
+  meta-tisdk:
+    url: https://git.ti.com/git/ti-sdk-linux/meta-tisdk.git
+    path: layers/ti-sdk/meta-tisdk
+    branch: scarthgap
+    commit: 8ccd0f212ef01517a9c92f77dfb4da0f4ee0cb65
+    layers:
+      meta-ti-foundational:
+
+  meta-edgeai:
+    url: https://git.ti.com/git/edgeai/meta-edgeai.git
+    path: layers/ti-sdk/meta-edgeai
+    branch: scarthgap
+    commit: 216d5badbf187e8e8cfa298534e5e1d37d7d69a1
+
+  meta-clang:
+    url: https://github.com/kraj/meta-clang
+    path: layers/ti-sdk/meta-clang
+    branch: scarthgap
+    commit: 5bce7e26a38a58bb52242494e54ab2af40009574
+
+  meta-qt6:
+    url: https://code.qt.io/yocto/meta-qt6.git
+    path: layers/ti-sdk/meta-qt6
+    branch: "6.9"
+    commit: c7d71f4cece4d1fe3110c945b9bd40ca82960e05
+
+  meta-virtualization:
+    url: https://git.yoctoproject.org/meta-virtualization
+    path: layers/ti-sdk/meta-virtualization
+    branch: scarthgap
+    commit: 3dd635f613f7299d986a8ab6bc9f584370f8ed1d
+
+  meta-lts-mixins:
+    url: https://git.yoctoproject.org/meta-lts-mixins
+    path: layers/ti-sdk/meta-lts-mixins
+    branch: scarthgap/rust
+    commit: a8046d5ec53b1856169ac795aa87cb0d5db84c04
+
+local_conf_header:
+  beagley-ai-edgeai: |
+    EXTRA_IMAGE_FEATURES += "debug-tweaks"
+    INIT_MANAGER = "systemd"
+    PACKAGE_CLASSES = "package_ipk"
+    INHERIT += "rm_work"
+
+    # Uncomment to share downloads with your other builds:
+    #DL_DIR = "${TOPDIR}/../downloads"
+
+    # The C7x is disabled in the base J722S device tree. BeagleBoard enables it
+    # with the k3-am67a-beagley-ai-edgeai-apps.dtbo overlay (bb.org kernel).
+    # TODO: make sure U-Boot applies that overlay at boot.
+    
+    # How many recipes build at the same time
+    BB_NUMBER_THREADS = "4"
+    # How many compiler jobs each recipe can run
+    PARALLEL_MAKE = "-j 6"
+    BB_NUMBER_PARSE_THREADS = "4"
+
+    # The heaviest compiles in this image: give them fewer jobs
+    PARALLEL_MAKE:pn-clang = "-j 3"
+    PARALLEL_MAKE:pn-clang-native = "-j 3"
+    PARALLEL_MAKE:pn-llvm-native = "-j 3"
+    PARALLEL_MAKE:pn-onnxruntime = "-j 3"
+    PARALLEL_MAKE:pn-opencv = "-j 4"
+    PARALLEL_MAKE:pn-qtbase = "-j 4"
+
+    # Uncomment to share downloads with your other builds:
+    #DL_DIR = "${TOPDIR}/../downloads"

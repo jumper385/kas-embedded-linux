@@ -1,0 +1,4 @@
+# U-Boot environment for BeagleY-AI Edge AI.
+# Start the remote cores (C7x, R5) from U-Boot and enable them in the DT.
+dorprocboot=1
+name_overlays=ti/k3-am67a-beagley-ai-edgeai-apps.dtbo
