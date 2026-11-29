@@ -17,7 +17,8 @@ check that decides, and waits for the result.
 - Use one word for one thing. Use the exact names of files, recipes and commands.
 - Do not use "maybe", "probably", "you could", "should be fine". State the fact or state the check.
 
-**R3. Use this format for every instruction.** Labels are normal markdown text. Only the
+**R3. Use this format for every instruction.** Name the machine in the STEP title when it changes
+(`ollama-srv` = build host, `board` = BeagleY-AI, `PC` = CachyOS) — the user works on all three. Labels are normal markdown text. Only the
 command goes in a code block, so the copy button copies a runnable command and nothing else.
 
 > **STEP n: <what this step does, one line>**
@@ -55,34 +56,28 @@ Never ask the user to scroll through or paste full compiler command lines.
 
 **R6. One change at a time.** Change one thing, verify it, record it here, then change the next thing.
 
-## Current status (last updated 2026-11-29 22:11 AWST)
-- **Phase:** NEW APPROACH (user decision 20:13): install only TI's model runtimes (`ti-tidl-osrt`).
-  The full `:edgeai` bundle is dropped. Goal: a model runs on the C7x from Python. Nothing else.
-- **Why:** the `:edgeai` bundle pulls in camera/GStreamer/demo components that fail to build against
-  BeagleBoard's vision_apps (no TI_2A_wrapper). They are not needed to run models.
-- **Last result:** STEP 5 passed. `:edgeai` override gone; `ti-tidl-osrt-dev` in IMAGE_INSTALL; ti-tidl-osrt
-  recipe parses (PACKAGES = src dbg staticdev dev doc locale + main). Repo changes for STEP 5 are applied on the build host.
-- **STEP 7 result (confirmed):** package `ti-tidl-osrt` ships python `onnxruntime`, `tflite_runtime`, `dlr` (+ libonnxruntime.so.1.15.0).
-  `ti-tidl-osrt-dev` (in the image) pulls in `ti-tidl-osrt` (standard -dev → ${PN} dependency). RDEPENDS of both are empty,
-  so **python3-numpy is not pulled in automatically**. Both runtimes import numpy.
-- **STEP 9 result:** full build OK (37 tasks run). Image:
-  `build-beagley-edgeai/deploy-ti/images/beagley-ai/tisdk-edgeai-image-beagley-ai.rootfs.wic.xz`.
-  Manifest check failed: `find` picked the license manifest. **Deploy dir is `deploy-ti/`, not `tmp-default-glibc/deploy/`**
-  (this is also why STEP 8 found no manifest).
-- **Image additions in `tisdk-edgeai-image.bbappend`:** beagley-edgeai-fw, python3-numpy, ti-tidl-osrt-dev.
-- **STEP 10 result:** manifest has beagley-edgeai-fw, python3-numpy 1.26.4, ti-tidl. `.wic.bmap` and `.wic.xz` exist
-  (symlinks to the 20261129123634 build). bmaptool installed on build host (/usr/bin/bmaptool).
-  `ti-tidl-osrt` / `-dev` NOT found by name. Likely cause: debian.bbclass package renaming — ti-tidl-osrt ships
-  `libonnxruntime.so.1.15.0`, so its packages are renamed `libonnxruntime1.15.0` / `libonnxruntime-dev`
-  (the same names seen in deploy/ipk on 11-29 19:28).
-- **STEP 10b result (confirmed):** manifest has `libonnxruntime1.15.0` and `libonnxruntime-dev` (1.0-r0_edgeai_4)
-  = ti-tidl-osrt renamed. Image is ready to flash.
-- **Flash setup (user, 21:58):** ollama-srv is remote. User flashes on a local CachyOS PC with bmaptool installed;
-  SD card is `/dev/sdb` (user-stated; the flash step guards on RM=1 before writing).
-- **Image files are on the CachyOS PC** (22:02).
-- **STEP 12 result:** flashed; board boots to login (22:11).
-- **Current step given to user:** STEP 13 — commit + push the known-good build config (image builds and boots;
-  inference not yet verified). Then STEP 14: on board `sh ai-check.sh` and `sh ai-check.sh --model`.
+## Current status (last updated 2026-11-30 00:07 AWST)
+- **MILESTONE (2026-11-30 00:07): the Yocto image runs models on the C7x out of the box.**
+  Fresh flash, no LD_LIBRARY_PATH, no /root/libs: `tidl-bench.py` regNetx-200mf → **C7x 5.94 ms (168.5 fps) vs CPU
+  72.86 ms, 12.3x**, 103/103 nodes offloaded, no VX_ZONE_ERROR. /opt/model_zoo = BB zoo (11 models, TIDL tools 11_00_00_00).
+- **What makes it work:** `:edgeai` override NOT set; image adds ti-tidl-osrt-dev (python onnxruntime/tflite_runtime),
+  python3-numpy, beagley-edgeai-fw (BB C7x/R5F firmware, RTOS 11.00.00.06), and beagley-edgeai-userspace (BB's
+  matching libtivision_apps.so.11.0.0 + TIDL runtime libs + model zoo, extracted from BB's 11.00.00.08 image and moved
+  over TI's 11.2 files by `beagley_userspace_override`).
+- **Current step given to user:** STEP 32 — commit + push the configuration (meta-beagley-edgeai, yml) and AGENTS.md.
+- **Tools are NOT in the repo (user decision 00:15)** — kept outside git for later: tidl-bench.py, beagley-ai-check.sh,
+  sde-demo.c, ppm2png.py (user's PC; board copies in /root are lost on reflash). Their behaviour is documented in this file.
+- **Open items (not blocking):**
+  1. Stereo demo colour scaling (side quest, resume at S18).
+  2. TI's /opt/vision_apps apps on the image still link libtivision_apps.so.11.2.0 (mismatched) — use BB headers +
+     11.0.0 lib for anything built against vision_apps (see sde-demo).
+  3. Own models: compile with edgeai-tidl-tools **11_00_00_00**-compatible settings for C7x firmware 11_00_00_00
+     (BB zoo was compiled with tools 11_00_00_00; tools 11_00_08 artifacts are rejected).
+  4. ai-check.sh --model still prefers edgeai-gst-apps / tidl_test; tidl-bench.py is the real model test.
+- **Queue:** STEP 28 build `beagley-edgeai-userspace` alone + list package contents → STEP 29 dry run + image build →
+  verify rootfs (libs + zoo) → flash → `tidl-bench.py` with no LD_LIBRARY_PATH.
+- **Then:** package BB libs (+ zoo if needed) as a binary recipe in meta-beagley-edgeai, replacing ti-vision-apps /
+  ti-tidl / ti-tidl-osrt library files; gate per R4; rebuild; flash; re-run tidl-bench without LD_LIBRARY_PATH.
 - **Queue (agent issues these one at a time, per R4):**
   1. ~~STEP 5: revert + add osrt + parse check~~ — done 20:26.
   2. ~~Build `ti-tidl-osrt` alone; confirm python modules~~ — done 20:32.
@@ -235,6 +230,43 @@ Flash on the PC: `sudo bmaptool copy --bmap tisdk-edgeai-image-beagley-ai.rootfs
    Expect: `bmaptool: info: copying time: ...` and `synchronizing '/dev/sdX'` with no ERROR.
 5. Remove the card, insert in the BeagleY-AI, boot, run `sh ai-check.sh`.
 
+## Stereo depth (SDE) / optical flow (DOF) — notes
+- AM67A has a Depth and Motion Processing Accelerator (DMPAC) with SDE (stereo disparity) and DOF engines.
+- Our R5F firmware (`vx_app_rtos_linux_mcu2_0.out`) registers TIOVX targets DMPAC_SDE / DMPAC_DOF
+  (kernels com.ti.hwa.dmpac_sde / dmpac_dof); C7x not involved.
+- TI demo: vision_apps `app_stereo` (`/opt/vision_apps/run_app_stereo.sh`, `app_stereo.cfg`, output to display).
+  Must use vision_apps binaries that match the 11.0 userspace (i.e. BeagleBoard's /opt/vision_apps), not TI's 11.2 build.
+- BB image: has app_stereo.cfg + run_app_stereo.sh but NOT `vx_app_stereo_depth.out` at /opt/vision_apps, and NO
+  Stereo0001 test data (cfg expects Stereo0001/{left,right}, 263 frames, 1280x720, 8-bit). Test data comes from TI's
+  PSDK RTOS test data set (separate download).
+- BB `/opt/vision_apps` programs: arm_ipc/mem/remote_log, c7x_kernel, conformance (+_core/_hwa/_tidl/_video_io),
+  heap_stats, heterogeneous, load_test, viss, fd_exchange. **No vx_app_stereo_depth / vx_app_dof.**
+  Quick HW check: `vx_app_conformance_hwa.out --filter=*Sde*` / `*Dof*`. Full stereo demo needs building vision_apps
+  app_stereo (ollama-srv has an earlier `~/bb-vision-apps` checkout — review later) + TI test data.
+- S5 (2026-11-29): `vx_app_conformance_hwa.out --filter=*Sde*` with BB libs: SDE runs on the hardware; 53 pass,
+  144 fail. ALL failures = `Can't open image file: left_rect.bmp` (TIOVX conformance test data missing).
+  The 53 synthetic-input tests pass → SDE hardware path works. Next: provide TIOVX test data (VX_TEST_DATA_PATH).
+- Test data source: TI PSDK RTOS J722S 11.00.00.06 download page, "SOC generic TI sample input data set":
+  https://dr-download.ti.com/software-development/software-development-kit-sdk/MD-1bSfTnVt5d/11.00.00.06/psdk_rtos_ti_data_set_11_00_00.tar.gz
+  (~2.6 GB; dr-download may need a TI login). Also `psdk_rtos_ti_data_set_11_00_00_j722s.tar.gz` (~20 MB, J722S TIDL
+  models for OpenVX tests). Not in tiovx git (checked master/main/11.2.x_tiovx).
+- `sde-demo.c` (tools): reads PGM/PPM pair, runs tivxDmpacSdeNode on TIVX_TARGET_DMPAC_SDE (search 0..63, median on,
+  app_stereo.cfg settings), prints ms/frame, writes <prefix>_disp.ppm (jet colour), _disp.pgm, _conf.pgm.
+  Must `#include <TI/hwa_dmpac_sde.h>` explicitly (hwa_kernels.h does not pull it in).
+  Must compile against headers matching libtivision_apps.so.11.0.0 (BB image's /usr/include/processor_sdk);
+  11.2 headers give a tivx_dmpac_sde_params_t the 11.0 kernel rejects at vxVerifyGraph.
+  Output decode assumed: bit15 sign, bits14..3 disparity (4 frac bits), bits2..0 confidence. Built ON the board
+  against 11.2 headers + BB libtivision_apps.so.11.0.0 (rpath /root/libs). Test pair: Middlebury Tsukuba 384x288,
+  scene1.row3.col3.ppm (left) / col4 (right), https://vision.middlebury.edu/stereo/data/scenes2001/data/tsukuba/
+- **Measured (2026-11-29):** SDE 384x288, search 0..63, median on: **1.54 ms/frame (650 fps)** incl. OpenVX overhead.
+  Built against BB headers (`/root/bb-include`, sizeof(tivx_dmpac_sde_params_t) = 44). A few pixels decode to
+  255.75 px (top code); >1% exceed the 0..63 search range → demo marks d > 63 as invalid (black) and scales
+  colours to the 99th percentile of 0..63. Long files → ollama-srv as gzip+base64 heredoc, then scp (md5-checked).
+- Viewing results on the PC: `python3 ppm2png.py *.ppm *.pgm` → PNGs (Firefox / any viewer). CachyOS shell is fish
+  (no heredocs; wrap bash syntax in `bash -c '…'`).
+- Live stereo needs two synchronized cameras + rectification (LDC) tables from calibration.
+- Our image does not include edgeai-gst-plugins (tiovxsde/tiovxdof GStreamer elements); that was the dropped :edgeai path.
+
 ## How to run a model (ti-tidl-osrt path, no GStreamer apps)
 - Models must be precompiled for TIDL ("artifacts"). 20 are already on the board in `/opt/model_zoo/*/artifacts`.
 - ONNX: `ort.InferenceSession(model, providers=["TIDLExecutionProvider","CPUExecutionProvider"], provider_options=[{"artifacts_folder": art}, {}])`.
@@ -242,6 +274,29 @@ Flash on the PC: `sudo bmaptool copy --bmap tisdk-edgeai-image-beagley-ai.rootfs
 - Preprocessing per model: `/opt/model_zoo/<model>/param.yaml` (input size, mean/scale, layout).
 - Own models: compile on x86 Linux with TI `edgeai-tidl-tools` matching SDK 11.00; copy model + artifacts to board.
 - Verified 20:32: package `ti-tidl-osrt` installs `/usr/lib/python3.12/site-packages/{onnxruntime,tflite_runtime,dlr}`. Needs python3-numpy.
+
+## Copying files to the board
+Pasting files into vi over the serial console (ttyS2) can drop characters. Multi-line shell functions with
+heredocs also get mangled when pasted; give board commands as one-liners. Always syntax-check after pasting
+(`sh -n file.sh`, `python3 -m py_compile file.py`). Prefer `scp file root@<board-ip>:/root/` (board has network;
+`ip -4 addr` on the board shows its IP; root login has no password in this debug-tweaks image).
+
+## Measured performance (C7x/TIDL vs A53 CPU, ONNX Runtime, random input)
+| Model | C7x ms/frame | CPU ms/frame | Speedup |
+|---|---|---|---|
+| ONR-CL-6360-regNetx-200mf | 5.97–6.12 | 74–89 | 12–15x |
+| ONR-KD-7060-human-pose-yolox-s-640x640 | 43.71 | 3968 | 90.8x |
+| ONR-OD-8020-ssd-lite-mobv2-mmdet-coco-512x512 | 17.91 | 814.5 | 45.5x |
+(BeagleBoard 11.00.00.08 libs + model zoo, measured 2026-11-29.)
+
+## Performance check (`tidl-bench.py`)
+- Runs one `/opt/model_zoo` ONNX model with `TIDLExecutionProvider` (C7x) and with `CPUExecutionProvider` (A53),
+  same random input, 3 warm-up + N timed runs. Prints `RESULT` lines: ms/frame, fps, speedup.
+- `python3 tidl-bench.py --list` lists usable models; `python3 tidl-bench.py <name> <N>` picks one.
+- Fails early with `FAIL: TIDLExecutionProvider not active` if the C7x path is not in use.
+- Measures speed only (random input). Accuracy needs real images + the model's `param.yaml` preprocessing.
+- Default model: `ONR-CL-6360-regNetx-200mf` (classification).
+- Kept outside the repo by user decision (2026-11-30).
 
 ## Check script notes (`beagley-ai-check.sh`)
 Board copy is at `~/ai-check.sh`. Updated version: ignores all remoteproc lines from the MCU R5F
