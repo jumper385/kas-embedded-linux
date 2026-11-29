@@ -1,0 +1,4 @@
+# BeagleY-AI: U-Boot's distro boot finds nothing on the FAT partition, so boot the
+# kernel and device tree from the root filesystem's /boot (what TI's flow expects).
+fdtfile=ti/k3-am67a-beagley-ai.dtb
+uenvcmd=setenv bootargs console=ttyS2,115200n8 root=/dev/mmcblk1p2 rw rootwait; load mmc 1:2 0x82000000 /boot/Image; load mmc 1:2 0x88000000 /boot/dtb/${fdtfile}; booti 0x82000000 - 0x88000000
