@@ -1,4 +1,6 @@
 IMAGE_INSTALL:append:beagley-ai = " beagley-edgeai-fw"
+IMAGE_INSTALL:append:beagley-ai = " python3-numpy"
+IMAGE_INSTALL:append:beagley-ai = " ti-tidl-osrt-dev"
 ROOTFS_POSTPROCESS_COMMAND:append:beagley-ai = " beagley_fw_links;"
 
 beagley_fw_links() {
